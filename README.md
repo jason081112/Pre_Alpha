@@ -1,11 +1,11 @@
-# Pre_Alpha
+# Alpha
 
-**把聊天记录蒸馏成一个人格，再让它在云端活起来。**
+**一个真正能聊的陪伴型 AI —— 单人格小岚，长期记忆，BYOK。**
 
-Web / PWA 优先 · 引擎云端运行 · 原始聊天记录不上传、不入库。
+线上 beta：<https://47.239.51.212.sslip.io/> · [价格](https://jason081112.github.io/Pre_Alpha/pricing/) · [隐私](https://jason081112.github.io/Pre_Alpha/legal/privacy.html) · [条款](https://jason081112.github.io/Pre_Alpha/legal/terms.html) · [模型披露](https://jason081112.github.io/Pre_Alpha/legal/models.html)
 
-[![public-guard](https://github.com/jason081112/Pre_Alpha/actions/workflows/public-guard.yml/badge.svg)](https://github.com/jason081112/Pre_Alpha/actions/workflows/public-guard.yml)
-[![phase](https://img.shields.io/badge/phase-P4%20%C2%B7%20%E4%BA%A4%E4%BA%92%E5%B1%82-6f8cff)](#开发进度)
+[![frontend-smoke](https://github.com/jason081112/Pre_Alpha/actions/workflows/frontend-smoke.yml/badge.svg)](https://github.com/jason081112/Pre_Alpha/actions/workflows/frontend-smoke.yml)
+[![phase](https://img.shields.io/badge/phase-public%20beta-2ea44f)](#路线图)
 [![license](https://img.shields.io/badge/license-Apache--2.0%20%2B%20AGPL--3.0-3fb950)](LICENSING.md)
 
 [项目主页](https://jason081112.github.io/Pre_Alpha/) · [开发看板](https://github.com/users/jason081112/projects/1) · [架构说明](docs/architecture.md) · [Open Core 边界](docs/open-core.md)
@@ -14,27 +14,26 @@ Web / PWA 优先 · 引擎云端运行 · 原始聊天记录不上传、不入�
 
 ## 这是什么
 
-Pre_Alpha 是一个 **隐私优先的 C 端陪伴 AI**。它不是再包一层聊天框，而是在解决两个上游项目之间的根本冲突：
+Alpha 是一个 **隐私优先的 C 端陪伴 AI**，单人格（小岚）跑在 OpenHer 人格引擎上：性格不写进 prompt，而是从驱力代谢、风格记忆与长期记忆里长出来。
 
-| | Distilly | OpenHer |
-|---|---|---|
-| 人格载体 | 文本：六层人格 / 口头禅 / 纠错层 | 数值：5 维驱力 + 引擎参数 + 风格记忆 |
-| 人格如何生效 | 写进 Skill，由宿主 Agent 读取 | 性格不写进 prompt，从动力学系统里涌现 |
-| 记忆 | 静态 Markdown | KNN 风格记忆 + FTS5 + 可选 EverOS |
-
-直接把两者拼起来，引擎读不到蒸馏出来的人格。中间的 **桥接层 `profile2soul`** 就是本项目自研的部分：把文本人格翻译成 SOUL.md、种子语料、驱力基线、记忆与运行期约束。
+产品本身不蒸馏、不上传用户的原始聊天记录；人格是引擎里的一份状态，记忆按用户隔离存放，可导出、可注销删除。
 
 ## 现在能做什么
 
-- **Web 聊天页**：登录、切换人格、实时流式回复、多段气泡逐条推送、历史导出；单文件、无前端构建。
-- **人格 API**：`/v1/personas` 创建 / 编辑 / 软删除 / 恢复 / fork，带乐观锁、版本快照、跨用户隔离。
-- **人格体检**：`alpha persona check` 检查结构、隐私、加载与试聊；缺环境时显式 `skipped`，不伪装 `pass`。
-- **蒸馏流水线**：聊天记录 → 规范化 → Analyze → Build → 六层人格；两套合成 golden（同事 / 恋爱）与结构校验。
-- **桥接层**：PersonProfile → SOUL.md / `seeds.bin` / FTS5 记忆 / 纠错层；含 20 轮语气验收与一致性检查。
-- **接入层**：邮箱 + 邀请码登录、刷新令牌、限流与配额、平台 Key / BYOK、多 provider 路由与回退。
-- **OpenAI 兼容端点**：`/v1/chat/completions`（流式 + 非流式）与 `/v1/models`，可用官方 SDK 调用。
+- **对话**：邮箱注册（验证码）→ 隐私同意 → 流式回复；多段气泡按节奏逐条出现，上滑不抢滚动条；长期记忆与人格状态按用户隔离。
+- **账号与安全**：密码找回（邮件验证码）、落库限流（登录/注册/发码）、Token 轮换、账号注销（输入确认词 → 7 天冷静期可撤销 → 级联清除并出回执）。
+- **模型**：平台默认路由（每日额度）或 BYOK（8 家 provider，Key 加密存储、可探活、可撤销）；`/v1/chat/completions` 流式/非流式兼容 OpenAI SDK，`/v1/models` 返回 `alpha` / `xiaolan`。
+- **商业化**：新用户 30 轮试用，之后单档 BYOK 订阅 $9/月 或 $90/年（USD），支持促销码；Waffo 收款、回调幂等落库、回调丢失时按订单对账。
+- **内容安全**：输入侧 Prompt Sift、输出侧规则护栏（自伤/未成年/暴力/依赖/冒充）、举报入口（邮件通知 + JSONL 审计）、封禁与额度清零。
+- **运维**：Docker Compose（app + Caddy）、`/healthz` 与 `/readyz` 分开探活、阿里云 ACR 镜像与一键回滚、每日 SQLite 在线快照（保留 30 天）。
 
-尚未完成：P5 隐私合规（加密、注销、政策、审计）、P6 部署与容器化，以及 P4 的 Web 人格向导、多角色、主动消息。**当前不是生产可用版本。**
+## 路线图
+
+- Capacitor Android 壳：[#103](https://github.com/jason081112/Pre_Alpha/issues/103)
+- 自助取消订阅 / 客户门户（当前邮件人工）
+- 多角色与自助人格蒸馏（产品收敛期不做）
+- provider 训练开关逐家核对与条款归档：[#77](https://github.com/jason081112/Pre_Alpha/issues/77)
+- 英文版
 
 ## 架构
 
@@ -46,7 +45,6 @@ Pre_Alpha 是一个 **隐私优先的 C 端陪伴 AI**。它不是再包一层�
 桥接层         profile2soul：文本人格 → SOUL.md / seeds / 记忆 / 驱力
                  │
 引擎层         OpenHer：按需加载状态 → 跑一轮 → 持久化
-                 │ + 主动消息调度器（P4）
 数据层         会话状态 · 每用户记忆（SQLite FTS5 / 可选 EverOS） · 账号 / BYOK
 ```
 
@@ -67,11 +65,14 @@ source vendor/OpenHer/.venv/bin/activate
 python3 -m shell.app               # 默认 0.0.0.0:8000
 ```
 
-打开 `http://localhost:8000/`。首次使用需要账号：
+打开 `http://localhost:8000/`，用邮箱注册（`ALPHA_REQUIRE_INVITE=1` 时才需要邀请码，
+`scripts/dev/make_invite.py` 可生成）。注册后需完成邮箱验证码才可聊天。
+
+也可以直接用 Docker 起生产形态：
 
 ```bash
-python3 scripts/dev/make_invite.py          # 若开启邀请码
-# 或直接注册：POST /api/auth/register {"email","password"}
+cp .env.example .env        # 至少填一个 provider key
+./scripts/dev/docker_deploy.sh
 ```
 
 开发期可设 `ALPHA_AUTH_DISABLED=1` 跳过登录（所有请求按 `local` 用户处理）。
@@ -91,7 +92,11 @@ python3 -m cli.main profile2soul .data/profile --out .data/soul --write
 
 | 端点 | 说明 |
 |---|---|
-| `POST /api/auth/register` / `login` / `refresh` | 邮箱 + 密码 + 邀请码 |
+| `POST /api/auth/register` / `login` / `refresh` | 邮箱 + 密码（邀请码可选，默认关闭） |
+| `POST /api/auth/verify/send` / `verify` | 邮箱验证码（未验证不能聊天） |
+| `POST /api/auth/password/forgot` / `reset` | 密码找回（验证码，重置后全端下线） |
+| `GET/POST /api/billing/status`·`checkout`·`sync` | 试用与订阅、Waffo 收款、回调丢失对账 |
+| `GET/POST /api/me/delete`·`cancel` | 账号注销（冷静期可撤销） |
 | `GET /v1/models` | 可用人格 / 模型列表 |
 | `POST /v1/chat/completions` | OpenAI 兼容，支持流式 |
 | `WS /ws/chat/stream` | Web 聊天页使用的真流式端点 |
@@ -103,19 +108,18 @@ python3 -m cli.main profile2soul .data/profile --out .data/soul --write
 
 ## 开发进度
 
-截至 **2026-11-11**：**65 / 98** 项完成（66%）。
+已进入 **公开 beta**（2026-11-28）：核心链路上线并通过线上验收 —— 注册与邮箱验证、对话与记忆、
+BYOK 与平台额度、30 轮试用与订阅、内容审核与举报、账号注销、容器化部署与每日备份。
 
-| 阶段 | 内容 | 进度 |
+| 阶段 | 内容 | 状态 |
 |---|---|---|
-| P0 | 调研验证 | 10 / 10 |
-| P1 | 后端跑通 | 18 / 18 |
-| P2 | 蒸馏流水线 | 10 / 10 |
-| P3 | 桥接层 | 17 / 18（#90 条件触发，不排期） |
-| P4 | 交互层 | 7 / 22（2 项进行中） |
-| P5 | 隐私合规 | 0 / 12 |
-| P6 | 工程基建 | 3 / 8 |
+| P0–P3 | 调研 / 后端 / 蒸馏 / 桥接 | 完成 |
+| P4 | 交互层（Web/PWA、流式、节奏渲染、安全基线） | Web 完成；Android 壳见 #103 |
+| P5 | 隐私合规（政策/同意/审核/注销/备份） | 完成；provider 训练开关待人工核对（#77） |
+| P6 | 工程基建（容器化/健康检查/回滚） | 完成；打包与 CHANGELOG 待做 |
 
-完整任务、状态与最近活动以 [Project Alpha](https://github.com/users/jason081112/projects/1) 为准；[项目主页](https://jason081112.github.io/Pre_Alpha/) 每 15 分钟同步一次。
+完整任务与状态以 [Project Alpha](https://github.com/users/jason081112/projects/1) 为准；
+[项目主页](https://jason081112.github.io/Pre_Alpha/) 同步发布。
 
 ## 仓库结构
 
@@ -140,7 +144,7 @@ Pre_Alpha/
 - **公开**：协议、客户端、CLI、单用户自托管、本地蒸馏、加密与导出工具
 - **私有**：精修蒸馏、评测资产、托管控制面、审核风控、计费、托管记忆
 - 原始聊天记录与 `.env` 不入库；`refine` 请求出现 `raw_text` / `messages` / `chat_log` 等键直接 422
-- 云端模式承诺：传输加密、静态加密、不训练、不分享、可导出可删除、首次启动明示
+- 云端模式承诺：传输加密、不训练、不分享、可导出可删除、首次启动明示（静态加密与密钥轮换不在 beta 范围）
 - 蒸馏**他人**聊天记录前请取得当事人同意
 
 细节：[`docs/open-core.md`](docs/open-core.md) · [`docs/refine-api.md`](docs/refine-api.md) · [`SECURITY.md`](SECURITY.md) · [`LICENSING.md`](LICENSING.md)
@@ -151,6 +155,7 @@ Pre_Alpha/
 - [决策记录](docs/adr/)
 - [P2 字段映射](docs/p2-30-field-mapping.md) / [P3 桥接](docs/p3-42-cli-profile2soul.md)
 - [P4 Web 聊天页](docs/p4-46-web.md) / [流式 WS](docs/p4-94-stream.md) / [多段推送](docs/p4-96-segments.md)
+- [部署与容器化](docs/docker.md) / [备份与恢复](docs/backup.md) / [订阅与计费](docs/billing.md)
 - [人格体检](docs/p4-86-persona-check.md) / [人格 API](docs/p4-83-personas-api.md)
 
 ## 致谢
