@@ -655,7 +655,8 @@ app.include_router(
         store=store,
         registry=registry,
         custom_store=custom_store,
-        dev_route=DEV_ROUTE,
+        # 用户没配路由时：开发兜底优先，其次平台默认路由（否则新用户第一条消息就 400）
+        dev_route=DEV_ROUTE or DEFAULT_ROUTE,
         limits=limits,
         safety=prompt_sift,
         banned_check=moderation.is_banned,

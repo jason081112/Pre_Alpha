@@ -70,6 +70,9 @@ def main() -> int:
             names = sorted(tar.getnames())
         check("数据目录与引擎目录都入包",
               names == ["auth.db", "billing.db", "engine-chat.db"], str(names))
+        check("备份文件权限 600（含个人信息）",
+              (archive.stat().st_mode & 0o777) == 0o600
+              and ((out / (archive.name + ".sha256")).stat().st_mode & 0o777) == 0o600)
         check("校验通过", report["verify"]["ok"] is True, str(report["verify"]))
         check("校验了 3 个库", report["verify"]["checked"] == 3)
 

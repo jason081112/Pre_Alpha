@@ -89,9 +89,14 @@ def run(
                 tar.add(dst, arcname=name)
                 copied.append(name)
         digest = _sha256(archive)
-        (out / (archive.name + ".sha256")).write_text(
-            f"{digest}  {archive.name}\n", encoding="utf-8"
-        )
+        sha_file = out / (archive.name + ".sha256")
+        sha_file.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+        # 备份含个人信息：只给属主读
+        for path in (archive, sha_file):
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
 
     report: dict = {
         "ok": True,
