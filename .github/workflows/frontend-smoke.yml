@@ -36,6 +36,10 @@ jobs:
         run: python3 tests/test_billing.py
       - name: Pricing page in sync (#102)
         run: python3 scripts/dev/gen_pricing_page.py --check
+      - name: Email codes & throttling (#103)
+        run: python3 tests/test_auth_codes.py
+      - name: Backup script (#103)
+        run: python3 tests/test_backup.py
       - name: P0 behaviors (persona switch / reconnect resync)
         run: node tests/ui_p0_smoke.mjs
       - name: Debug event log

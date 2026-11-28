@@ -60,6 +60,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from shell.agent_state import AgentExtraStore  # noqa: E402
 from shell.api import build_router  # noqa: E402
 from shell.auth.api import build_auth_router  # noqa: E402
+from shell.auth.codes import CodeStore  # noqa: E402
 from shell.auth.middleware import AuthMiddleware  # noqa: E402
 from shell.auth.page import build_page_router  # noqa: E402
 from shell.auth.scope import (  # noqa: E402
@@ -69,6 +70,7 @@ from shell.auth.scope import (  # noqa: E402
 )
 from shell.auth.service import service_from_env  # noqa: E402
 from shell.auth.store import AuthStore  # noqa: E402
+from shell.ratelimit import RateLimiter  # noqa: E402
 from shell.content_safety import PromptSiftClient  # noqa: E402
 from shell.consent import build_consent_router, has_consent  # noqa: E402
 from shell.crypto import SecretBox  # noqa: E402
@@ -131,7 +133,19 @@ agent_extra = AgentExtraStore(
     Path(os.getenv("ALPHA_AGENT_EXTRA_DB", str(DATA_DIR / "agent_extra.db")))
 )
 auth_store = AuthStore(AUTH_DB_PATH)
-auth_service = service_from_env(auth_store)
+# #103 验证码与限流（同一个 auth.db，独立连接）
+auth_codes = CodeStore(AUTH_DB_PATH)
+rate_limiter = RateLimiter(AUTH_DB_PATH)
+_notifier = notify_from_env()
+
+
+def _send_mail(to: str, subject: str, body: str) -> None:
+    if _notifier is None:
+        raise RuntimeError("SMTP 未配置")
+    _notifier.send_mail(to, subject, body)
+
+
+auth_service = service_from_env(auth_store, codes=auth_codes, mailer=_send_mail)
 limits = LimitsService(LIMITS_DB_PATH)
 # #100 违规处置：举报 / 封禁 / 额度清零 / 审计
 moderation = ModerationStore(
@@ -141,6 +155,13 @@ moderation = ModerationStore(
 billing = BillingStore(
     Path(os.getenv("ALPHA_BILLING_DB", str(DATA_DIR / "billing.db")))
 )
+
+
+# #103 聊天门槛：先看邮箱是否验证，再看试用/订阅
+def _access_check(user: str) -> tuple[bool, str]:
+    if not auth_service.is_verified(user):
+        return False, "email_unverified"
+    return billing.can_chat(user)
 # #75 账号注销：冷静期登记 + 到期级联清除 + 回执
 deletion = DeletionStore(
     Path(os.getenv("ALPHA_DELETION_DB", str(DATA_DIR / "account.db")))
@@ -340,12 +361,10 @@ async def serve_pwa_static(name: str):
     if name not in {"icon-192.png", "icon-512.png"}:
         return JSONResponse(status_code=404, content={"error": "not_found"})
     return FileResponse(ROOT / "site" / "static" / name, media_type="image/png")
-app.include_router(build_auth_router(auth_service))
+app.include_router(build_auth_router(auth_service, limiter=rate_limiter))
 app.include_router(build_consent_router(auth_store))
 app.include_router(build_page_router())
 app.include_router(build_limits_admin_router(limits))
-# #100 举报通知：写本地日志 + 可选 webhook（省得只能靠轮询管理端）
-_notifier = notify_from_env()
 
 
 def _notify_report(report: dict) -> None:
@@ -640,7 +659,7 @@ app.include_router(
         limits=limits,
         safety=prompt_sift,
         banned_check=moderation.is_banned,
-        access_check=billing.can_chat,
+        access_check=_access_check,
         turn_hook=billing.record_turn,
         guard_log=lambda user, action, cats: moderation.record_action(
             user, f"guard_{action}", reason=",".join(cats)
@@ -655,7 +674,7 @@ app.include_router(build_stream_ws_router(
     safety=prompt_sift,
     consent_check=lambda user: has_consent(auth_store, user),
     banned_check=moderation.is_banned,
-    access_check=billing.can_chat,
+    access_check=_access_check,
     turn_hook=billing.record_turn,
     guard_log=lambda user, action, cats: moderation.record_action(
         user, f"guard_{action}", reason=",".join(cats)

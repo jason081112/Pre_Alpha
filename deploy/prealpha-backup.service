@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 jason081112
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 每天 04:10 UTC 备份 SQLite（宿主 systemd 定时器）。
+# 安装：
+#   cp deploy/prealpha-backup.* /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now prealpha-backup.timer
+
+[Unit]
+Description=Alpha SQLite 在线快照备份
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/prealpha
+Environment=ALPHA_DATA_DIR=/var/lib/prealpha
+Environment=ALPHA_ENGINE_DIR=/opt/prealpha/vendor/OpenHer/.data
+Environment=ALPHA_BACKUP_DIR=/opt/prealpha/backups
+Environment=ALPHA_BACKUP_RETENTION_DAYS=30
+ExecStart=/usr/bin/python3 /opt/prealpha/scripts/dev/backup_databases.py --verify
+User=alpha
+Group=alpha
+Nice=10
+IOSchedulingClass=idle

@@ -127,6 +127,47 @@ def main() -> int:
           'id="deleteBtn"' in ui and 'id="deleteDialog"' in ui
           and 'id="delUndo"' in ui and "/api/me/delete" in ui)
 
+    # ── 账号安全（#103）───────────────────────────────────────
+    print("账号安全")
+    auth_api = (ROOT / "shell" / "auth" / "api.py").read_text(encoding="utf-8")
+    auth_svc = (ROOT / "shell" / "auth" / "service.py").read_text(encoding="utf-8")
+    rate = (ROOT / "shell" / "ratelimit.py").read_text(encoding="utf-8")
+    code_src = (ROOT / "shell" / "auth" / "codes.py").read_text(encoding="utf-8")
+    app_src = APP.read_text(encoding="utf-8")
+    openai_src = (ROOT / "shell" / "openai_api.py").read_text(encoding="utf-8")
+    check("验证与找回端点齐全",
+          all(p in auth_api for p in
+              ('"/verify/send"', '"/verify"', '"/password/forgot"', '"/password/reset"')))
+    check("登录/注册有落库限流",
+          "limiter.hit" in rate and '"login:ip:"' in auth_api and '"reg:ip:"' in auth_api)
+    check("限流状态在 SQLite 而非内存",
+          "auth_throttle" in rate and "CREATE TABLE" in rate)
+    check("X-Forwarded-For 仅在本机代理时采信",
+          "127.0.0.1" in rate and "x-forwarded-for" in rate)
+    check("验证码只存哈希", "hash_secret" in auth_svc and "code_hash" in code_src
+          and "code_hash = ?" not in auth_api)
+    check("验证码有过期与尝试次数上限",
+          "expires_at" in code_src and "max_attempts" in code_src and "too_many" in code_src)
+    check("重置密码吊销全部 token", "revoke_user_tokens" in auth_svc)
+    check("找回接口不暴露邮箱是否存在",
+          "request_reset_code" in auth_svc and '{"sent": True}' in auth_svc)
+    check("app 把限流器注入 auth 路由", "limiter=rate_limiter" in app_src)
+    check("聊天门槛先查邮箱验证",
+          "is_verified" in app_src and "email_unverified" in app_src)
+    check("WS 与 OpenAI 都返回 email_unverified",
+          "email_unverified" in WS_STREAM.read_text(encoding="utf-8")
+          and "email_unverified" in openai_src)
+    check("前端有验证卡与忘记密码入口",
+          'id="verifyDialog"' in ui and 'id="forgotDialog"' in ui
+          and 'id="forgotOpen"' in ui and "email_unverified" in ui)
+    check("备份脚本与定时器存在",
+          (ROOT / "scripts" / "dev" / "backup_databases.py").is_file()
+          and (ROOT / "deploy" / "prealpha-backup.timer").is_file()
+          and (ROOT / "deploy" / "prealpha-backup.service").is_file())
+    backup = (ROOT / "scripts" / "dev" / "backup_databases.py").read_text(encoding="utf-8")
+    check("备份用 sqlite backup API 且可校验",
+          ".backup(" in backup and "integrity_check" in backup and "sha256" in backup)
+
     print(f"\n{checks - len(failures)}/{checks} passed")
     return 1 if failures else 0
 

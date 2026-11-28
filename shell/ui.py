@@ -909,6 +909,7 @@ input:focus, textarea:focus, select:focus {
     <button type="submit" id="loginBtn" class="btn-primary">登录</button>
     <div class="err" id="loginErr"></div>
     <button type="button" class="linkbtn" id="registerOpen">注册新账号</button>
+    <button type="button" class="linkbtn" id="forgotOpen">忘记密码？</button>
   </form>
 </section>
 
@@ -922,6 +923,33 @@ input:focus, textarea:focus, select:focus {
     <button type="submit" id="registerBtn" class="btn-primary">注册并登录</button>
     <button type="button" class="ghost" id="registerClose">取消</button>
     <div class="err" id="registerErr"></div>
+  </form>
+</dialog>
+
+<dialog id="verifyDialog" aria-labelledby="verifyTitle">
+  <form class="card glass" id="verifyForm">
+    <h1 id="verifyTitle">验证邮箱</h1>
+    <p>验证码已发送到 <b id="verifyEmail">你的邮箱</b>，10 分钟内有效。</p>
+    <input id="verifyCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" required>
+    <button type="submit" id="verifyBtn" class="btn-primary">验证并开始聊天</button>
+    <button type="button" class="ghost" id="verifyResend">重新发送验证码</button>
+    <button type="button" class="ghost" id="verifyLater">稍后再说</button>
+    <div class="err" id="verifyErr"></div>
+  </form>
+</dialog>
+
+<dialog id="forgotDialog" aria-labelledby="forgotTitle">
+  <form class="card glass" id="forgotForm">
+    <h1 id="forgotTitle">重置密码</h1>
+    <p>输入注册邮箱获取验证码。重置后所有设备都需要重新登录。</p>
+    <input id="forgotEmail" type="email" placeholder="邮箱" autocomplete="username" required>
+    <button type="button" class="ghost" id="forgotSend">发送验证码</button>
+    <input id="forgotCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码">
+    <input id="forgotPassword" type="password" placeholder="新密码（至少 8 位）" autocomplete="new-password" minlength="8">
+    <button type="submit" id="forgotSubmit" class="btn-primary">重置密码</button>
+    <button type="button" class="ghost" id="forgotClose">取消</button>
+    <div class="err" id="forgotErr"></div>
+    <div class="hint" id="forgotMsg"></div>
   </form>
 </dialog>
 
@@ -999,6 +1027,11 @@ input:focus, textarea:focus, select:focus {
   <div id="delBanner" class="del-banner" hidden>
     <span id="delBannerText"></span>
     <button type="button" id="delUndo">撤销</button>
+  </div>
+
+  <div id="verifyBanner" class="del-banner" hidden>
+    <span id="verifyBannerText">邮箱未验证，验证后才能开始聊天</span>
+    <button type="button" id="verifyOpen">去验证</button>
   </div>
 
   <div id="menuSheet" hidden>
@@ -1221,7 +1254,8 @@ input:focus, textarea:focus, select:focus {
     lastMsgKey: "",
     billing: null,
     subInterval: "monthly",
-    consent: { accepted: false, required_version: "1.2" }
+    consent: { accepted: false, required_version: "1.2" },
+    user: null
   };
 
   if (!state.clientId) {
@@ -1436,8 +1470,155 @@ input:focus, textarea:focus, select:focus {
     state.token = "";
     localStorage.removeItem(TOKEN_KEY);
     if (state.ws) { try { state.ws.close(); } catch (e) {} state.ws = null; }
+    showVerifyBanner(false);
     showView("login");
   }
+
+  /* ── #103 邮箱验证 ── */
+  function showVerifyBanner(on) {
+    var el = $("verifyBanner");
+    if (el) el.hidden = !on;
+  }
+
+  function verifyEmailText() {
+    return (state.user && state.user.email) ? state.user.email : "你的邮箱";
+  }
+
+  function openVerify() {
+    $("verifyErr").textContent = "";
+    $("verifyEmail").textContent = verifyEmailText();
+    if (!$("verifyDialog").open) $("verifyDialog").showModal();
+    $("verifyCode").focus();
+  }
+
+  function loadMe() {
+    return api("/api/auth/me")
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        state.user = data.user || null;
+        var unverified = !!(state.user && state.user.email_verified === false);
+        showVerifyBanner(unverified);
+        return data;
+      })
+      .catch(function () { return null; });
+  }
+
+  function sendVerifyCode() {
+    var err = $("verifyErr");
+    var btn = $("verifyResend");
+    err.textContent = "";
+    btn.disabled = true;
+    api("/api/auth/verify/send", { method: "POST" })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok) throw new Error(data.detail || ("发送失败 " + res.status));
+          return data;
+        });
+      })
+      .then(function (data) {
+        dbg("auth.code_sent", { kind: "verify" });
+        addSystem("验证码已发送到 " + (data.email || verifyEmailText()) + "，10 分钟内有效。");
+      })
+      .catch(function (e) { err.textContent = redact(e.message); })
+      .then(function () {
+        setTimeout(function () { btn.disabled = false; }, 60000);
+      });
+  }
+
+  $("forgotOpen").addEventListener("click", function () {
+    $("forgotErr").textContent = "";
+    $("forgotMsg").textContent = "";
+    $("forgotEmail").value = ($("email").value || "").trim();
+    $("forgotDialog").showModal();
+    $("forgotEmail").focus();
+  });
+  $("forgotClose").addEventListener("click", function () { $("forgotDialog").close(); });
+  $("forgotSend").addEventListener("click", function () {
+    var email = ($("forgotEmail").value || "").trim();
+    var err = $("forgotErr");
+    var btn = $("forgotSend");
+    err.textContent = "";
+    if (!email) { err.textContent = "请先填写邮箱"; return; }
+    btn.disabled = true;
+    api("/api/auth/password/forgot", { method: "POST", body: { email: email } })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok) throw new Error(data.detail || ("发送失败 " + res.status));
+          return data;
+        });
+      })
+      .then(function () {
+        dbg("auth.reset_sent");
+        $("forgotMsg").textContent = "如果该邮箱已注册，验证码已发送，10 分钟内有效。";
+      })
+      .catch(function (e) { err.textContent = redact(e.message); })
+      .then(function () {
+        setTimeout(function () { btn.disabled = false; }, 60000);
+      });
+  });
+  $("forgotForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var err = $("forgotErr");
+    var btn = $("forgotSubmit");
+    err.textContent = "";
+    btn.disabled = true;
+    api("/api/auth/password/reset", {
+      method: "POST",
+      body: {
+        email: ($("forgotEmail").value || "").trim(),
+        code: ($("forgotCode").value || "").trim(),
+        password: $("forgotPassword").value
+      }
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok) throw new Error(data.detail || ("重置失败 " + res.status));
+          return data;
+        });
+      })
+      .then(function () {
+        dbg("auth.password_reset");
+        $("forgotDialog").close();
+        $("forgotPassword").value = "";
+        $("forgotCode").value = "";
+        $("email").value = ($("forgotEmail").value || "").trim();
+        $("password").value = "";
+        $("loginErr").textContent = "密码已重置，请用新密码登录。";
+        $("password").focus();
+      })
+      .catch(function (e) { err.textContent = redact(e.message); })
+      .then(function () { btn.disabled = false; });
+  });
+  $("verifyOpen").addEventListener("click", openVerify);
+  $("verifyLater").addEventListener("click", function () { $("verifyDialog").close(); });
+  $("verifyResend").addEventListener("click", sendVerifyCode);
+  $("verifyForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var err = $("verifyErr");
+    var btn = $("verifyBtn");
+    err.textContent = "";
+    btn.disabled = true;
+    api("/api/auth/verify", {
+      method: "POST",
+      body: { code: ($("verifyCode").value || "").trim() }
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok) throw new Error(data.detail || ("验证失败 " + res.status));
+          return data;
+        });
+      })
+      .then(function (data) {
+        state.user = data.user || state.user;
+        showVerifyBanner(false);
+        $("verifyDialog").close();
+        $("verifyCode").value = "";
+        dbg("auth.verified");
+        addSystem("邮箱验证成功，可以开始聊天了。");
+      })
+      .catch(function (e) { err.textContent = redact(e.message); })
+      .then(function () { btn.disabled = false; });
+  });
 
   /* ── #75 账号注销 ── */
   function loadDeleteStatus() {
@@ -2386,6 +2567,14 @@ input:focus, textarea:focus, select:focus {
           textEl.disabled = true;
           break;
         }
+        if (msg.code === "email_unverified") {
+          // #103：未验证邮箱 → 弹验证卡，可稍后再验
+          dbg("auth.unverified");
+          showVerifyBanner(true);
+          addSystem(msg.content || "请先验证邮箱再开始聊天。");
+          openVerify();
+          break;
+        }
         addSystem(msg.content || msg.detail || "未知错误");
         break;
 
@@ -2930,7 +3119,8 @@ input:focus, textarea:focus, select:focus {
           return;
         }
         showView("chat");
-        return loadBilling()
+        return loadMe()
+          .then(loadBilling)
           .then(function () {
             if (/[?&]subscribe=1/.test(location.search)) showSubscribe();
             if (/[?&]billing=success/.test(location.search)) showPayConfirm();

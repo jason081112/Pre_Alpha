@@ -136,18 +136,28 @@ def build_stream_ws_router(
                 )
                 return
 
-            # #102 试用/订阅：30 轮用完后不再进入生成
+            # #102 试用/订阅 + #103 邮箱验证：不通过就不进入生成
             if access_check is not None:
                 allowed, reason = access_check(user)
                 if not allowed:
-                    await send(
-                        {
-                            "type": "error",
-                            "code": "trial_exhausted",
-                            "content": "免费试用的 30 轮已经用完了。订阅 BYOK 后可以继续聊。",
-                            "subscribe_url": "/pricing/",
-                        }
-                    )
+                    if reason == "email_unverified":
+                        await send(
+                            {
+                                "type": "error",
+                                "code": "email_unverified",
+                                "content": "请先验证邮箱再开始聊天。验证码 10 分钟内有效。",
+                                "verify_url": "/api/auth/verify/send",
+                            }
+                        )
+                    else:
+                        await send(
+                            {
+                                "type": "error",
+                                "code": "trial_exhausted",
+                                "content": "免费试用的 30 轮已经用完了。订阅 BYOK 后可以继续聊。",
+                                "subscribe_url": "/pricing/",
+                            }
+                        )
                     return
 
             if safety is not None:

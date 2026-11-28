@@ -413,10 +413,16 @@ def build_openai_router(
                     "账号已被限制使用；如有异议请发送邮件至 prealpha@163.com 申诉。",
                     code="account_suspended",
                 )
-            # #102 试用/订阅：30 轮用完后不再进入生成
+            # #102 试用/订阅 + #103 邮箱验证
             if access_check is not None:
                 allowed, reason = access_check(user)
                 if not allowed:
+                    if reason == "email_unverified":
+                        raise _RequestFailure(
+                            403,
+                            "请先验证邮箱再开始聊天。验证码 10 分钟内有效。",
+                            code="email_unverified",
+                        )
                     raise _RequestFailure(
                         402,
                         "免费试用的 30 轮已经用完了。订阅 BYOK 后可以继续调用。",

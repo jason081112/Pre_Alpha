@@ -119,6 +119,15 @@ class EmailNotifier:
     def send_report(self, report: dict) -> None:
         self.send(report_message(report, to=self.to))
 
+    def send_mail(self, to: str, subject: str, body: str) -> None:
+        """#103 验证码/密码重置等事务邮件。"""
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["To"] = (to or self.to).strip()
+        msg["Date"] = formatdate(localtime=True)
+        msg.set_content(body, charset="utf-8")
+        self.send(msg)
+
 
 def from_env(env: dict | None = None) -> EmailNotifier | None:
     """读环境变量；缺关键项返回 None（不报错，静默降级）。"""

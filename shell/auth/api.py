@@ -9,6 +9,11 @@ from pydantic import BaseModel
 
 from .service import AuthError, AuthService
 
+try:  # 让零依赖测试也能导入本模块的结构部分
+    from ..ratelimit import client_ip
+except Exception:  # pragma: no cover - 仅在缺少父包上下文时
+    client_ip = None  # type: ignore[assignment]
+
 
 class RegisterIn(BaseModel):
     email: str
@@ -29,6 +34,20 @@ class LogoutIn(BaseModel):
     refresh_token: str | None = None
 
 
+class VerifyIn(BaseModel):
+    code: str
+
+
+class ForgotIn(BaseModel):
+    email: str
+
+
+class ResetIn(BaseModel):
+    email: str
+    code: str
+    password: str
+
+
 def _raise(exc: AuthError) -> None:
     raise HTTPException(
         status_code=exc.status_code,
@@ -46,8 +65,35 @@ def _bearer(authorization: str | None) -> str | None:
     return None
 
 
-def build_auth_router(service: AuthService) -> APIRouter:
+def build_auth_router(service: AuthService, *, limiter=None) -> APIRouter:
     router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+    def _ip(request) -> str:
+        if client_ip is None:
+            return "unknown"
+        return client_ip(request)
+
+    def _limit(request, key: str, limit: int, window: float, message: str) -> None:
+        """超限就抛 429；limiter 未配置时不动（测试/开发）。"""
+        if limiter is None or not key:
+            return
+        ok, retry = limiter.hit(key, limit=limit, window=window)
+        if not ok:
+            raise HTTPException(
+                429,
+                message,
+                headers={"Retry-After": str(retry), "X-Alpha-Error": "rate_limited"},
+            )
+
+    def _user_from(authorization: str | None):
+        user = service.authenticate(_bearer(authorization))
+        if user is None:
+            raise HTTPException(
+                401,
+                "未登录",
+                headers={"X-Alpha-Error": "unauthorized"},
+            )
+        return user
 
     @router.get("/config")
     def config() -> dict:
@@ -58,7 +104,9 @@ def build_auth_router(service: AuthService) -> APIRouter:
         }
 
     @router.post("/register", status_code=201)
-    def register(payload: RegisterIn) -> dict:
+    def register(payload: RegisterIn, request: Request) -> dict:
+        _limit(request, "reg:ip:" + _ip(request), 5, 3600,
+               "注册过于频繁，请稍后再试")
         try:
             return service.register(
                 payload.email,
@@ -69,11 +117,59 @@ def build_auth_router(service: AuthService) -> APIRouter:
             _raise(exc)
 
     @router.post("/login")
-    def login(payload: LoginIn) -> dict:
+    def login(payload: LoginIn, request: Request) -> dict:
+        ip = _ip(request)
+        email = (payload.email or "").strip().lower()
+        _limit(request, "login:ip:" + ip, 10, 900, "尝试次数过多，请稍后再试")
+        _limit(request, "login:email:" + email, 5, 900, "该账号尝试次数过多，请稍后再试")
         try:
             return service.login(payload.email, payload.password).as_dict()
         except AuthError as exc:
             _raise(exc)
+
+    # ── #103 邮箱验证 ────────────────────────────────────
+    @router.post("/verify/send")
+    def verify_send(request: Request, authorization: str | None = Header(default=None)) -> dict:
+        user = _user_from(authorization)
+        _limit(request, "vcode:ip:" + _ip(request), 10, 3600,
+               "发送次数过多，请稍后再试")
+        try:
+            return service.request_verify_code(user.id)
+        except AuthError as exc:
+            _raise(exc)
+
+    @router.post("/verify")
+    def verify(
+        payload: VerifyIn,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict:
+        user = _user_from(authorization)
+        _limit(request, "vcheck:ip:" + _ip(request), 20, 900,
+               "校验次数过多，请稍后再试")
+        try:
+            return {"user": service.confirm_verify(user.id, payload.code)}
+        except AuthError as exc:
+            _raise(exc)
+
+    # ── #103 密码找回 ────────────────────────────────────
+    @router.post("/password/forgot")
+    def password_forgot(payload: ForgotIn, request: Request) -> dict:
+        ip = _ip(request)
+        email = (payload.email or "").strip().lower()
+        _limit(request, "forgot:ip:" + ip, 10, 3600, "发送次数过多，请稍后再试")
+        _limit(request, "forgot:email:" + email, 3, 3600, "发送次数过多，请稍后再试")
+        return service.request_reset_code(payload.email)
+
+    @router.post("/password/reset")
+    def password_reset(payload: ResetIn, request: Request) -> dict:
+        _limit(request, "reset:ip:" + _ip(request), 10, 900,
+               "尝试次数过多，请稍后再试")
+        try:
+            service.reset_password(payload.email, payload.code, payload.password)
+        except AuthError as exc:
+            _raise(exc)
+        return {"ok": True, "relogin": True}
 
     @router.post("/refresh")
     def refresh(payload: RefreshIn) -> dict:

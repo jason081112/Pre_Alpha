@@ -94,9 +94,15 @@ class AuthUser:
     email: str | None = None
     phone: str | None = None
     disabled: bool = False
+    verified: bool = True
 
     def as_public(self) -> dict:
-        data: dict = {"id": self.id, "email": self.email, "phone": self.phone}
+        data: dict = {
+            "id": self.id,
+            "email": self.email,
+            "phone": self.phone,
+            "email_verified": bool(self.verified),
+        }
         return data
 
 
@@ -201,18 +207,46 @@ class AuthStore:
             if user_row is None:
                 return None
             identities = self._conn.execute(
-                "SELECT kind, identifier FROM auth_identity WHERE user_id = ?",
+                "SELECT kind, identifier, verified_at FROM auth_identity WHERE user_id = ?",
                 (user_id,),
             ).fetchall()
         email = next((r["identifier"] for r in identities if r["kind"] == "email"), None)
         phone = next((r["identifier"] for r in identities if r["kind"] == "phone"), None)
+        # #103 没有邮箱身份（开发模式）视为已验证，避免本地跑不动
+        email_row = next((r for r in identities if r["kind"] == "email"), None)
+        verified = True if email_row is None else email_row["verified_at"] is not None
         return AuthUser(
             id=user_row["id"],
             created_at=user_row["created_at"],
             email=email,
             phone=phone,
             disabled=bool(user_row["disabled"]),
+            verified=verified,
         )
+
+    # ── #103 邮箱验证 / 改密 ──────────────────────────────
+    def mark_verified(self, user_id: str, now: float | None = None) -> int:
+        """把该用户所有邮箱身份标记为已验证，返回行数。"""
+        stamp = time.time() if now is None else float(now)
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE auth_identity SET verified_at = ?"
+                " WHERE user_id = ? AND kind = 'email' AND verified_at IS NULL",
+                (stamp, user_id),
+            )
+            self._conn.commit()
+            return cur.rowcount or 0
+
+    def update_password(self, user_id: str, password_hash: str) -> int:
+        """改密码（只影响邮箱身份），返回行数。"""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE auth_identity SET password_hash = ?"
+                " WHERE user_id = ? AND kind = 'email'",
+                (password_hash, user_id),
+            )
+            self._conn.commit()
+            return cur.rowcount or 0
 
     def get_identity(self, kind: str, normalized: str) -> IdentityRecord | None:
         with self._lock:
