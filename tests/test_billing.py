@@ -195,6 +195,52 @@ class BillingStoreTests(unittest.TestCase):
         self.assertTrue(self.store.mark_event("x", "2"))
 
 
+class PassTests(unittest.TestCase):
+    """微信/支付宝一次性通行证：按 metadata.pass_days 顺延。"""
+
+    NOW = 1796083200  # 2026-12-01T00:00:00Z
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "billing.db")
+        self.store = BillingStore(self.path, clock=lambda: self.NOW)
+
+    def tearDown(self) -> None:
+        self.store.close()
+        self.tmp.cleanup()
+
+    def _pass(self, eid: str, days: int) -> dict:
+        return event(
+            "order.completed",
+            eid,
+            productMetadata={"pass_days": str(days)},
+            productName=f"Alpha {days} 天通行证",
+        )
+
+    def test_pass_grants_days(self) -> None:
+        apply_event(self.store, self._pass("PASS_1", 30))
+        sub = self.store.subscription(USER)
+        self.assertEqual(sub["status"], "active")
+        self.assertEqual(sub["interval"], "pass30")
+        self.assertEqual(sub["current_period_end"], "2026-12-31")
+        self.assertTrue(self.store.is_subscribed(USER))
+        self.assertTrue(self.store.status(USER)["source"] == "pass")
+
+    def test_pass_stacks_from_existing_end(self) -> None:
+        apply_event(self.store, self._pass("PASS_1", 30))
+        apply_event(self.store, self._pass("PASS_2", 365))
+        self.assertEqual(self.store.subscription(USER)["current_period_end"], "2027-12-31")
+
+    def test_pass_event_is_idempotent(self) -> None:
+        apply_event(self.store, self._pass("PASS_1", 30))
+        apply_event(self.store, self._pass("PASS_1", 30))
+        self.assertEqual(self.store.subscription(USER)["current_period_end"], "2026-12-31")
+
+    def test_order_without_pass_days_does_not_grant(self) -> None:
+        apply_event(self.store, event("order.completed", "ORD_9", productName="其他商品"))
+        self.assertIsNone(self.store.subscription(USER))
+
+
 class PlansTests(unittest.TestCase):
     def test_single_byok_tier(self) -> None:
         payload = plan_payload()

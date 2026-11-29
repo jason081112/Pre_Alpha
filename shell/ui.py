@@ -219,6 +219,22 @@ section { position: relative; z-index: 1; }
   font-weight: 400;
   color: var(--cyan);
 }
+.pass-box {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px dashed var(--stroke);
+  border-radius: 14px;
+  background: rgba(8, 10, 22, .3);
+}
+.pass-box .pass-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: .02em;
+}
+.pass-box .price-toggle { margin-bottom: 8px; }
+.pass-box .hint { margin: 0; font-size: 12px; }
 .sub-features {
   margin: 0 0 18px;
   padding: 0;
@@ -1173,6 +1189,14 @@ input:focus, textarea:focus, select:focus {
         <button type="button" id="subMonthly" class="seg on" data-interval="monthly">$9 / 月</button>
         <button type="button" id="subYearly" class="seg" data-interval="yearly">$90 / 年<span class="save">省 $18</span></button>
       </div>
+      <div class="pass-box">
+        <p class="pass-title">国内支付 · 微信 / 支付宝（单次付款）</p>
+        <div class="price-toggle" role="radiogroup" aria-label="通行证">
+          <button type="button" id="subPass30" class="seg" data-interval="pass30">30 天 ¥60</button>
+          <button type="button" id="subPass365" class="seg" data-interval="pass365">365 天 ¥600</button>
+        </div>
+        <p class="hint">微信/支付宝不支持自动续费，到期后手动续即可。</p>
+      </div>
       <ul class="sub-features" id="subFeatures"></ul>
       <label class="field">
         <span class="field-label">促销码（可选）</span>
@@ -1746,7 +1770,7 @@ input:focus, textarea:focus, select:focus {
     if (!b) { el.hidden = true; return; }
     el.hidden = false;
     if (b.subscribed) {
-      el.textContent = "BYOK";
+      el.textContent = b.source === "pass" ? "通行证" : "BYOK";
       el.className = "badge on";
     } else {
       var left = b.trial ? b.trial.remaining : 0;
@@ -1781,8 +1805,11 @@ input:focus, textarea:focus, select:focus {
 
   function pickInterval(name) {
     state.subInterval = name;
-    $("subMonthly").className = "seg" + (name === "monthly" ? " on" : "");
-    $("subYearly").className = "seg" + (name === "yearly" ? " on" : "");
+    var ids = { monthly: "subMonthly", yearly: "subYearly", pass30: "subPass30", pass365: "subPass365" };
+    Object.keys(ids).forEach(function (key) {
+      var el = $(ids[key]);
+      if (el) el.className = "seg" + (name === key ? " on" : "");
+    });
   }
 
   /* ── 支付完成：全屏确认 ──
@@ -1800,7 +1827,8 @@ input:focus, textarea:focus, select:focus {
     var sub = b && b.subscription;
     if (!sub) return "";
     var bits = [];
-    if (sub.interval) bits.push(sub.interval === "yearly" ? "年付" : "月付");
+    var labels = { monthly: "月付", yearly: "年付", pass30: "30 天通行证", pass365: "365 天通行证" };
+    if (sub.interval) bits.push(labels[sub.interval] || sub.interval);
     if (sub.current_period_end) {
       var d = new Date(sub.current_period_end);
       if (!isNaN(d.getTime())) bits.push("有效期至 " + d.toLocaleDateString("zh-CN"));
@@ -1821,9 +1849,12 @@ input:focus, textarea:focus, select:focus {
 
   function payDoneState(b) {
     payReset();
+    var isPass = !!(b && b.source === "pass");
     $("payRing").className = "pay-ring ok";
-    $("payTitle").textContent = "订阅已生效";
-    $("payText").textContent = "BYOK 已开通，不限条数，可以继续聊天了。";
+    $("payTitle").textContent = isPass ? "通行证已生效" : "订阅已生效";
+    $("payText").textContent = isPass
+      ? "已开通，到期前不限条数，可以继续聊天了。"
+      : "BYOK 已开通，不限条数，可以继续聊天了。";
     var meta = payMetaText(b);
     $("payMeta").textContent = meta;
     $("payMeta").hidden = !meta;
@@ -1891,6 +1922,8 @@ input:focus, textarea:focus, select:focus {
   $("subChat").addEventListener("click", function () { showView("chat"); });
   $("subMonthly").addEventListener("click", function () { pickInterval("monthly"); });
   $("subYearly").addEventListener("click", function () { pickInterval("yearly"); });
+  $("subPass30").addEventListener("click", function () { pickInterval("pass30"); });
+  $("subPass365").addEventListener("click", function () { pickInterval("pass365"); });
 
   $("subBuy").addEventListener("click", function () {
     var btn = $("subBuy");

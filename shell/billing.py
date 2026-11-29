@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .plans import CURRENCY, PLAN_ID, PRICES, TRIAL_TURNS, price_for
+from .plans import CURRENCY, PASSES, PLAN_ID, PRICES, TRIAL_TURNS, price_for
 
 __all__ = [
     "ACTIVE_STATUSES",
@@ -232,6 +232,10 @@ class BillingStore:
         used = self.trial_used(user)
         sub = self.subscription(user)
         subscribed = self.is_subscribed(user)
+        interval = str((sub or {}).get("interval") or "")
+        source = ""
+        if sub:
+            source = "pass" if interval.startswith("pass") else "subscription"
         return {
             "plan": {
                 "id": PLAN_ID,
@@ -239,12 +243,15 @@ class BillingStore:
                 "currency": CURRENCY,
                 "prices": dict(PRICES),
             },
+            "passes": {k: dict(v) for k, v in PASSES.items()},
             "trial": {
                 "used": used,
                 "limit": TRIAL_TURNS,
                 "remaining": max(0, TRIAL_TURNS - used),
             },
             "subscribed": subscribed,
+            "source": source,
+            "expires_at": str((sub or {}).get("current_period_end") or ""),
             "subscription": sub,
             "can_chat": subscribed or used < TRIAL_TURNS,
         }
@@ -366,6 +373,40 @@ def apply_event(store: BillingStore, event: dict) -> dict:
     return {"ok": True, "duplicate": False, "event": etype, "user": user}
 
 
+def _apply_pass(
+    store: BillingStore,
+    user: str,
+    data: dict,
+    event: dict,
+    days: int,
+    meta: dict,
+) -> None:
+    """一次性通行证付款成功：从今天（或未到期日）顺延 N 天。"""
+    import datetime as _dt
+
+    today = _dt.datetime.fromtimestamp(store._clock(), _dt.timezone.utc).date()
+    base = today
+    cur = store.subscription(user) or {}
+    cur_end = str(cur.get("current_period_end") or "")[:10]
+    if cur.get("status") in ACTIVE_STATUSES and cur_end:
+        try:
+            end_date = _dt.date.fromisoformat(cur_end)
+            if end_date > base:
+                base = end_date
+        except ValueError:
+            pass
+    store.set_subscription(
+        user,
+        status="active",
+        order_id=str(data.get("orderId") or ""),
+        product_id=str(meta.get("product_id") or data.get("productName") or ""),
+        interval=f"pass{days}",
+        current_period_end=(base + _dt.timedelta(days=days)).isoformat(),
+        mode=str(event.get("mode") or "pass"),
+        email=str(data.get("buyerEmail") or ""),
+    )
+
+
 def _apply_status(store: BillingStore, user: str, etype: str, data: dict, event: dict) -> None:
     order_id = str(data.get("orderId") or "")
     period_end = str(data.get("currentPeriodEnd") or "")
@@ -374,6 +415,19 @@ def _apply_status(store: BillingStore, user: str, etype: str, data: dict, event:
     interval = str(data.get("billingPeriod") or "")
     product_name = str(data.get("productName") or "")
     product_id = str(data.get("productId") or "")
+
+    # 一次性通行证：order.completed 不带 productId，靠商品 metadata 回传天数
+    meta = data.get("productMetadata") or {}
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except Exception:  # noqa: BLE001
+            meta = {}
+    pass_days = str((meta or {}).get("pass_days") or "").strip()
+    if etype in ("order.completed", "payment.succeeded") and pass_days.isdigit():
+        _apply_pass(store, user, data, event, int(pass_days), meta or {})
+        return
+
 
     common = {
         "order_id": order_id,
@@ -393,7 +447,8 @@ def _apply_status(store: BillingStore, user: str, etype: str, data: dict, event:
         store.set_subscription(user, status="canceled", **common)
     elif etype == "subscription.past_due":
         store.set_subscription(user, status="past_due", **common)
-    # order.completed / payment_succeeded 不改变权益，只作为审计事件落库
+    # 订阅类事件改状态；order.completed / payment_succeeded 只有在带
+    # pass_days 时才是通行证（上面已提前 return），其余仅作审计。
 
 
 def build_billing_router(store: BillingStore, *, waffo: Any = None, success_url: str = ""):
@@ -406,7 +461,6 @@ def build_billing_router(store: BillingStore, *, waffo: Any = None, success_url:
     class CheckoutIn(BaseModel):
         interval: str = Field(default="monthly")
         promo_code: str = Field(default="", max_length=64)
-
     router = APIRouter(tags=["billing"])
 
     def _user() -> str:
@@ -455,9 +509,12 @@ def build_billing_router(store: BillingStore, *, waffo: Any = None, success_url:
     def checkout(payload: CheckoutIn) -> dict:
         user = _user()
         interval = payload.interval.strip().lower()
-        if interval not in PRICES:
-            raise HTTPException(422, "interval 必须是 monthly 或 yearly")
-        if store.is_subscribed(user):
+        if interval not in PRICES and interval not in PASSES:
+            raise HTTPException(422, "interval 必须是 monthly / yearly / pass30 / pass365")
+        current = store.subscription(user) or {}
+        current_interval = str(current.get("interval") or "")
+        # 通行证可以续期叠加；有效订阅期间不允许重复购买订阅
+        if store.is_subscribed(user) and not current_interval.startswith("pass"):
             raise HTTPException(409, "当前已是有效订阅")
         if waffo is None:
             raise HTTPException(503, "支付尚未配置")

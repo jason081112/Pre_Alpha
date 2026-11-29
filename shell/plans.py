@@ -20,6 +20,7 @@ __all__ = [
     "TRIAL_TURNS",
     "PRICES",
     "INTERVAL_LABELS",
+    "PASSES",
     "FEATURES",
     "price_for",
     "plan_payload",
@@ -35,6 +36,25 @@ TRIAL_TURNS = 30
 PRICES = {"monthly": "9.00", "yearly": "90.00"}
 INTERVAL_LABELS = {"monthly": "按月订阅", "yearly": "按年订阅"}
 INTERVALS = ("monthly", "yearly")
+
+# 微信/支付宝只能一次性付款、只能 CNY 定价；用「通行证」承接国内用户。
+# 价格按 $9 ≈ ¥60 折算，不随汇率浮动。
+PASSES = {
+    "pass30": {
+        "days": 30,
+        "price": "60.00",
+        "currency": "CNY",
+        "label": "30 天通行证",
+        "methods": ["wechat", "alipay"],
+    },
+    "pass365": {
+        "days": 365,
+        "price": "600.00",
+        "currency": "CNY",
+        "label": "365 天通行证",
+        "methods": ["wechat", "alipay"],
+    },
+}
 
 FEATURES = (
     "自带 API Key（BYOK），聊天不消耗平台额度",
@@ -66,5 +86,6 @@ def plan_payload() -> dict:
         "trial_turns": TRIAL_TURNS,
         "prices": dict(PRICES),
         "interval_labels": dict(INTERVAL_LABELS),
+        "passes": {k: dict(v) for k, v in PASSES.items()},
         "features": list(FEATURES),
     }

@@ -169,10 +169,80 @@ class WaffoClient:
         )
 
     def publish_product(self, product_id: str) -> dict:
+        # 文档：body 只有 {"id": "PROD_xxx"}，且不能带 X-Environment
         return self.post(
             "/v1/actions/subscription-product/publish-product",
-            {"storeId": self.store_id, "productId": product_id},
+            {"id": product_id},
         )
+
+    def list_onetime_products(self) -> list[dict]:
+        data = self.graphql(
+            "query($storeId: String!) { onetimeProducts(storeId: $storeId) {"
+            " id name status prices { currency priceInfo { amount taxCategory } } } }",
+            {"storeId": self.store_id},
+        )
+        return list(((data.get("data") or {}).get("onetimeProducts") or []))
+
+    def create_onetime_product(
+        self,
+        name: str,
+        amount: str,
+        *,
+        currency: str = "CNY",
+        metadata: dict | None = None,
+    ) -> dict:
+        return self.post(
+            "/v1/actions/onetime-product/create-product",
+            {
+                "storeId": self.store_id,
+                "name": name,
+                "prices": {
+                    currency: {
+                        "amount": amount,
+                        "taxIncluded": False,
+                        "taxCategory": "saas",
+                    }
+                },
+                "metadata": metadata or {},
+            },
+        )
+
+    def publish_onetime_product(self, product_id: str) -> dict:
+        return self.post(
+            "/v1/actions/onetime-product/publish-product",
+            {"id": product_id},
+        )
+
+    def create_coupon(
+        self,
+        *,
+        name: str,
+        promotion_code: str,
+        percent_off: int,
+        product_ids: list[str] | None = None,
+        max_redemptions: int = 15,
+        per_customer: int = 1,
+        duration: str = "once",
+    ) -> dict:
+        payload = {
+            "storeId": self.store_id,
+            "name": name,
+            "discount": {"type": "percentage", "percentOff": percent_off},
+            "duration": duration,
+            "maxRedemptions": max_redemptions,
+            "promotionCodes": [
+                {
+                    "code": promotion_code,
+                    "restrictions": {
+                        "perCustomerLimit": per_customer,
+                        "maxRedemptions": max_redemptions,
+                    },
+                }
+            ],
+        }
+        if product_ids:
+            payload["productIds"] = product_ids
+        return self.post("/v1/actions/coupon/create-coupon", payload)
 
     # ── 订阅查询（回调丢失时对账） ──────────────────────────
     def find_subscription(self, user_id: str) -> dict | None:
@@ -217,14 +287,19 @@ class WaffoClient:
         email: str = "",
         promo_code: str = "",
         success_url: str = "",
+        currency: str = "",
     ) -> dict:
         product_id = (product_id or product_id_for(interval)).strip()
         if not product_id:
-            raise WaffoError(f"缺少 {interval} 的 Waffo 商品 ID（WAFFO_PRODUCT_BYOK_{interval.upper()}）")
+            raise WaffoError(
+                f"缺少 {interval} 的 Waffo 商品 ID（{product_env_key(interval)}）"
+            )
+        # 微信/支付宝只能走一次性 CNY 商品；订阅固定 USD
+        currency = (currency or ("CNY" if str(interval).startswith("pass") else "USD")).upper()
         success_url = success_url or self.default_success_url
         payload = {
             "productId": product_id,
-            "currency": "USD",
+            "currency": currency,
             "buyerIdentity": user_id,
             "successUrl": success_url,
             "metadata": {"user_id": user_id, "interval": interval},
@@ -316,10 +391,20 @@ def from_env(env: dict | None = None) -> WaffoClient | None:
     )
 
 
+def product_env_key(interval: str) -> str:
+    """周期/通行证 → 商品 ID 的环境变量名。"""
+    key = str(interval or "").strip().lower()
+    return {
+        "monthly": "WAFFO_PRODUCT_BYOK_MONTHLY",
+        "yearly": "WAFFO_PRODUCT_BYOK_YEARLY",
+        "pass30": "WAFFO_PRODUCT_PASS_30",
+        "pass365": "WAFFO_PRODUCT_PASS_365",
+    }.get(key, "WAFFO_PRODUCT_BYOK_" + key.upper())
+
+
 def product_id_for(interval: str, env: dict | None = None) -> str:
     env = env or os.environ
-    key = "WAFFO_PRODUCT_BYOK_" + str(interval or "").upper()
-    return (env.get(key) or "").strip()
+    return (env.get(product_env_key(interval)) or "").strip()
 
 
 def default_success_url(env: dict | None = None) -> str:
