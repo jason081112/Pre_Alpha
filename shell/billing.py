@@ -234,7 +234,7 @@ class BillingStore:
         subscribed = self.is_subscribed(user)
         interval = str((sub or {}).get("interval") or "")
         source = ""
-        if sub:
+        if sub and subscribed:
             source = "pass" if interval.startswith("pass") else "subscription"
         return {
             "plan": {
@@ -251,7 +251,7 @@ class BillingStore:
             },
             "subscribed": subscribed,
             "source": source,
-            "expires_at": str((sub or {}).get("current_period_end") or ""),
+            "expires_at": str((sub or {}).get("current_period_end") or "") if subscribed else "",
             "subscription": sub,
             "can_chat": subscribed or used < TRIAL_TURNS,
         }
