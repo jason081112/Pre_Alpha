@@ -173,6 +173,7 @@ section { position: relative; z-index: 1; }
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+a.linkbtn.login-home { display: block; text-align: center; }
 
 /* ── #102 订阅 ── */
 #subscribe {
@@ -541,6 +542,7 @@ header .icon-btn { flex: 0 0 auto; }
   color: var(--text);
   font-size: 14.5px;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 .sheet-item:hover, .sheet-item:active { background: rgba(255, 255, 255, .07); }
@@ -926,6 +928,7 @@ input:focus, textarea:focus, select:focus {
     <div class="err" id="loginErr"></div>
     <button type="button" class="linkbtn" id="registerOpen">注册新账号</button>
     <button type="button" class="linkbtn" id="forgotOpen">忘记密码？</button>
+    <a class="linkbtn login-home" href="https://jason081112.github.io/Pre_Alpha/" target="_blank" rel="noopener">项目主页 · 了解 Alpha ↗</a>
   </form>
 </section>
 
@@ -1069,6 +1072,10 @@ input:focus, textarea:focus, select:focus {
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
         <span>事件日志</span>
       </button>
+      <a class="sheet-item" href="https://jason081112.github.io/Pre_Alpha/" target="_blank" rel="noopener">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18"/><path d="M12 3a15 15 0 0 0 0 18"/></svg>
+        <span>项目主页</span>
+      </a>
       <button type="button" id="deleteBtn" class="sheet-item danger" data-menu-close>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         <span>注销账号</span>
@@ -1255,8 +1262,8 @@ input:focus, textarea:focus, select:focus {
   var TOKEN_KEY = "alpha.token";
   var CLIENT_KEY = "alpha.client_id";
   var PERSONA_KEY = "alpha.persona_id";
-  // 界面上显示名字，不显示内部 id（#99 收窄后只剩小兰）
-  var PERSONA_LABELS = { xiaolan: "小兰", luna: "露娜", linzhou: "林舟" };
+  // 界面上显示名字，不显示内部 id（#99 收窄后只剩小岚）
+  var PERSONA_LABELS = { xiaolan: "小岚", luna: "露娜", linzhou: "林舟" };
   function personaLabel(id) {
     if (!id) return "聊天";
     return PERSONA_LABELS[id] || id;
